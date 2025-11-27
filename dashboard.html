@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Dashboard del Juego - Conoce la Ciudad</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+        }
+        #map {
+            width: 100%;
+            height: 60vh;
+        }
+        #panel {
+            padding: 15px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+        table, th, td {
+            border: 1px solid #999;
+        }
+        th {
+            background: #eee;
+            text-align: left;
+            padding: 5px;
+        }
+        td {
+            padding: 5px;
+        }
+    </style>
+</head>
+<body>
+
+<h2 style="text-align:center;">Dashboard del Juego - Conoce la Ciudad</h2>
+
+<!-- 🔵 MAPA -->
+<div id="map"></div>
+
+<!-- 📊 PANEL -->
+<div id="panel">
+    <h3>Resultados en tiempo real</h3>
+    <table id="resultsTable">
+        <thead>
+            <tr>
+                <th>Jugador</th>
+                <th>Pregunta</th>
+                <th>Lat</th>
+                <th>Lng</th>
+                <th>Distancia al punto objetivo (m)</th>
+                <th>Tiempo</th>
+            </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+    </table>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Supabase -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script>
+/* ----------------------------------------------------
+   1. CONFIGURAR SUPABASE
+---------------------------------------------------- */
+const SUPABASE_URL = "https://TU-PROJECT-ID.supabase.co";
+const SUPABASE_ANON_KEY = "TU-ANON-KEY";
+
+const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+/* ----------------------------------------------------
+   2. CREAR MAPA LEAFLET
+---------------------------------------------------- */
+const map = L.map("map").setView([4.65, -74.1], 12);
+
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "© OpenStreetMap"
+}).addTo(map);
+
+const markersLayer = L.layerGroup().addTo(map);
+
+/* ----------------------------------------------------
+   3. FUNCIÓN PARA AGREGAR FILA A LA TABLA
+---------------------------------------------------- */
+function addRow(data) {
+    const row = `
+        <tr>
+            <td>${data.player_name}</td>
+            <td>${data.question_id}</td>
+            <td>${data.lat.toFixed(5)}</td>
+            <td>${data.lng.toFixed(5)}</td>
+            <td>${data.distance_m}</td>
+            <td>${data.created_at}</td>
+        </tr>
+    `;
+    document.getElementById("resultsBody").innerHTML += row;
+}
+
+/* ----------------------------------------------------
+   4. FUNCIÓN PARA AGREGAR MARCADOR AL MAPA
+---------------------------------------------------- */
+function addMarker(data) {
+    const marker = L.marker([data.lat, data.lng])
+        .bindPopup(`
+            <b>${data.player_name}</b><br>
+            Pregunta: ${data.question_id}<br>
+            Distancia: ${data.distance_m} m
+        `);
+    markersLayer.addLayer(marker);
+}
+
+/* ----------------------------------------------------
+   5. CARGAR DATOS EXISTENTES
+---------------------------------------------------- */
+async function loadExistingData() {
+    const { data, error } = await supabase
+        .from("responses")
+        .select("*")
+        .order("created_at");
+
+    if (error) {
+        console.error("Error cargando datos:", error);
+        return;
+    }
+
+    data.forEach(row => {
+        addRow(row);
+        addMarker(row);
+    });
+}
+
+loadExistingData();
+
+/* ----------------------------------------------------
+   6. ACTUALIZACIÓN EN TIEMPO REAL
+---------------------------------------------------- */
+supabase
+    .channel("realtime:responses")
+    .on(
+        "postgres_changes",
+        {
+            event: "INSERT",
+            schema: "public",
+            table: "responses"
+        },
+        payload => {
+            const row = payload.new;
+            console.log("Nuevo registro recibido:", row);
+            addRow(row);
+            addMarker(row);
+        }
+    )
+    .subscribe();
+
+</script>
+
+</body>
+</html>
